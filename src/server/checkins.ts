@@ -1,7 +1,8 @@
-import { normalizePhone, stampBalance } from '@/domain/customer'
+import { generateRedeemCode, normalizePhone, stampBalance } from '@/domain/customer'
 import { matchCheckIns } from '@/domain/matching'
 import type { Prisma } from '@/generated/prisma/client'
 import { prisma } from './db'
+import { DomainError } from './errors'
 
 const HOUR_MS = 3600_000
 const DAY_MS = 24 * HOUR_MS
@@ -102,4 +103,67 @@ export async function getStampStatus(
     ...stampBalance({ verified: verifiedStamps, reserved, stampsForFree }),
     stampsForFree,
   }
+}
+
+const REDEEM_TTL_MS = 3 * HOUR_MS
+
+export async function requestRedemption(i: {
+  shopId: string
+  rawPhone: string
+  barberId: string
+  now: Date
+}): Promise<{ ok: true; code: string; expiresAt: Date } | { ok: false; reason: 'INVALID_PHONE' | 'NOT_ENOUGH_STAMPS' }> {
+  const phone = normalizePhone(i.rawPhone)
+  if (!phone) return { ok: false, reason: 'INVALID_PHONE' }
+  const customer = await prisma.customer.findUnique({ where: { shopId_phone: { shopId: i.shopId, phone } } })
+  if (!customer) return { ok: false, reason: 'NOT_ENOUGH_STAMPS' }
+
+  const active = await prisma.redemption.findFirst({
+    where: { customerId: customer.id, usedAt: null, expiresAt: { gt: i.now } },
+    orderBy: { createdAt: 'desc' },
+  })
+  if (active) return { ok: true, code: active.code, expiresAt: active.expiresAt }
+
+  const status = await getStampStatus(i.shopId, phone, i.now)
+  if (!status.canRedeem) return { ok: false, reason: 'NOT_ENOUGH_STAMPS' }
+
+  // Kode unik di antara penukaran aktif shop.
+  let code = generateRedeemCode()
+  for (let tries = 0; tries < 20; tries++) {
+    const clash = await prisma.redemption.findFirst({
+      where: { shopId: i.shopId, code, usedAt: null, expiresAt: { gt: i.now } },
+    })
+    if (!clash) break
+    code = generateRedeemCode()
+  }
+  const r = await prisma.redemption.create({
+    data: {
+      shopId: i.shopId,
+      customerId: customer.id,
+      barberId: i.barberId,
+      code,
+      createdAt: i.now,
+      expiresAt: new Date(+i.now + REDEEM_TTL_MS),
+    },
+  })
+  return { ok: true, code: r.code, expiresAt: r.expiresAt }
+}
+
+/** Pakai kode penukaran. Lempar DomainError INVALID_CODE | EXPIRED | USED | WRONG_BARBER. */
+export async function consumeRedemption(
+  db: Prisma.TransactionClient,
+  i: { shopId: string; barberId: string; code: string; now: Date },
+): Promise<{ id: string }> {
+  const candidates = await db.redemption.findMany({
+    where: { shopId: i.shopId, code: i.code.trim() },
+    orderBy: { createdAt: 'desc' },
+  })
+  const r = candidates.find((c) => c.usedAt === null && c.expiresAt > i.now) ?? candidates[0]
+  if (!r) throw new DomainError('INVALID_CODE')
+  if (r.usedAt) throw new DomainError('USED')
+  if (r.expiresAt <= i.now) throw new DomainError('EXPIRED')
+  if (r.barberId !== i.barberId) throw new DomainError('WRONG_BARBER')
+  const { count } = await db.redemption.updateMany({ where: { id: r.id, usedAt: null }, data: { usedAt: i.now } })
+  if (count === 0) throw new DomainError('USED')
+  return { id: r.id }
 }
