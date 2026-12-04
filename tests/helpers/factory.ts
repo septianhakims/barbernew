@@ -16,3 +16,24 @@ export async function makeShop(opts: { barbers?: number } = {}) {
   })
   return { shopId: shop.id, barberIds, potongId: potong.id, jenggotId: jenggot.id }
 }
+
+/** Transaksi PAID tunai langsung via prisma (tanpa ledger), untuk tes pencocokan. */
+export async function insertPaidTx(i: { shopId: string; barberId: string; at: Date; totalRp?: number }) {
+  const totalRp = i.totalRp ?? 50000
+  return prisma.transaction.create({
+    data: {
+      shopId: i.shopId,
+      barberId: i.barberId,
+      status: 'PAID',
+      paymentMethod: 'CASH',
+      grossRp: totalRp,
+      discountRp: 0,
+      totalRp,
+      barberSharePct: 40,
+      barberShareRp: Math.floor(totalRp * 0.4),
+      ownerShareRp: totalRp - Math.floor(totalRp * 0.4),
+      createdAt: i.at,
+      paidAt: i.at,
+    },
+  })
+}
