@@ -1,0 +1,242 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum TxStatus {
+  PENDING
+  PAID
+  EXPIRED
+  CANCELLED
+  VOIDED
+}
+
+enum PaymentMethod {
+  QRIS
+  CASH
+  NONE
+}
+
+enum LedgerAccount {
+  SHARE
+  CASH
+}
+
+enum LedgerKind {
+  TX_SHARE
+  TX_CASH
+  VOID_SHARE
+  VOID_CASH
+  CASH_DEPOSIT
+  SETTLEMENT
+}
+
+model Shop {
+  id            String   @id @default(cuid())
+  name          String
+  createdAt     DateTime @default(now())
+  lastActiveAt  DateTime @default(now())
+  creatorIpHash String
+  stampsForFree Int      @default(10)
+
+  barbers          Barber[]
+  services         Service[]
+  transactions     Transaction[]
+  transactionLines TransactionLine[]
+  customers        Customer[]
+  checkIns         CheckIn[]
+  redemptions      Redemption[]
+  ledgerEntries    LedgerEntry[]
+  periodCloses     PeriodClose[]
+  periodCloseLines PeriodCloseLine[]
+  auditLogs        AuditLog[]
+
+  @@index([creatorIpHash, createdAt])
+  @@index([lastActiveAt])
+}
+
+model Barber {
+  id       String  @id @default(cuid())
+  shopId   String
+  shop     Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name     String
+  photoUrl String?
+  sharePct Int     @default(40)
+  active   Boolean @default(true)
+
+  transactions     Transaction[]
+  checkIns         CheckIn[]
+  redemptions      Redemption[]
+  ledgerEntries    LedgerEntry[]
+  periodCloseLines PeriodCloseLine[]
+
+  @@index([shopId])
+}
+
+model Service {
+  id        String  @id @default(cuid())
+  shopId    String
+  shop      Shop    @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  name      String
+  priceRp   Int
+  isHaircut Boolean @default(false)
+  active    Boolean @default(true)
+
+  lines TransactionLine[]
+
+  @@index([shopId])
+}
+
+model Transaction {
+  id             String        @id @default(cuid())
+  shopId         String
+  shop           Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  barberId       String
+  barber         Barber        @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  status         TxStatus
+  paymentMethod  PaymentMethod
+  grossRp        Int
+  discountRp     Int
+  totalRp        Int
+  barberSharePct Int
+  barberShareRp  Int
+  ownerShareRp   Int
+  feeRp          Int           @default(0)
+  qrString       String?
+  expiresAt      DateTime?
+  paidAt         DateTime?
+  createdAt      DateTime      @default(now())
+  voidReason     String?
+  redemptionId   String?       @unique
+  redemption     Redemption?   @relation(fields: [redemptionId], references: [id], onDelete: Cascade)
+
+  lines         TransactionLine[]
+  ledgerEntries LedgerEntry[]
+
+  @@index([shopId, createdAt])
+}
+
+model TransactionLine {
+  id            String      @id @default(cuid())
+  shopId        String
+  shop          Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  transactionId String
+  transaction   Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  serviceId     String
+  service       Service     @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  name          String
+  priceRp       Int
+  discountRp    Int         @default(0)
+
+  @@index([transactionId])
+}
+
+model Customer {
+  id     String @id @default(cuid())
+  shopId String
+  shop   Shop   @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  phone  String
+
+  checkIns    CheckIn[]
+  redemptions Redemption[]
+
+  @@unique([shopId, phone])
+}
+
+model CheckIn {
+  id         String   @id @default(cuid())
+  shopId     String
+  shop       Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId String
+  customer   Customer @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  barberId   String
+  barber     Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  at         DateTime
+  ipHash     String
+
+  @@index([shopId, at])
+  @@index([customerId, at])
+  @@index([shopId, ipHash, at])
+}
+
+model Redemption {
+  id          String       @id @default(cuid())
+  shopId      String
+  shop        Shop         @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  customerId  String
+  customer    Customer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+  barberId    String
+  barber      Barber       @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  code        String
+  createdAt   DateTime
+  expiresAt   DateTime
+  usedAt      DateTime?
+  transaction Transaction?
+
+  @@index([shopId, code])
+}
+
+model LedgerEntry {
+  id            String        @id @default(cuid())
+  shopId        String
+  shop          Shop          @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  barberId      String
+  barber        Barber        @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  account       LedgerAccount
+  kind          LedgerKind
+  amountRp      Int
+  effectiveAt   DateTime
+  transactionId String?
+  transaction   Transaction?  @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+  periodCloseId String?
+  periodClose   PeriodClose?  @relation(fields: [periodCloseId], references: [id], onDelete: Cascade)
+  createdAt     DateTime      @default(now())
+
+  @@index([shopId, barberId, effectiveAt])
+}
+
+model PeriodClose {
+  id       String   @id @default(cuid())
+  shopId   String
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  start    DateTime
+  end      DateTime
+  closedAt DateTime
+
+  lines         PeriodCloseLine[]
+  ledgerEntries LedgerEntry[]
+
+  @@unique([shopId, start])
+}
+
+model PeriodCloseLine {
+  id            String      @id @default(cuid())
+  shopId        String
+  shop          Shop        @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  periodCloseId String
+  periodClose   PeriodClose @relation(fields: [periodCloseId], references: [id], onDelete: Cascade)
+  barberId      String
+  barber        Barber      @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  shareRp       Int
+  cashHeldRp    Int
+  payoutRp      Int
+  debtRp        Int
+  paidAt        DateTime?
+}
+
+model AuditLog {
+  id       String   @id @default(cuid())
+  shopId   String
+  shop     Shop     @relation(fields: [shopId], references: [id], onDelete: Cascade)
+  actor    String
+  action   String
+  entityId String
+  data     Json?
+  at       DateTime @default(now())
+
+  @@index([shopId, at])
+}

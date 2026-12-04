@@ -19,6 +19,7 @@ export default defineConfig({
           environment: 'node',
           fileParallelism: false,
           setupFiles: ['tests/helpers/setup-int.ts'],
+          globalSetup: ['tests/helpers/global-setup-int.ts'],
           testTimeout: 30000,
           hookTimeout: 60000,
         },
