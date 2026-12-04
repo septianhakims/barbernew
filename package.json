@@ -10,7 +10,8 @@
     "test": "vitest run --project unit",
     "test:int": "vitest run --project integration",
     "db": "node scripts/pg.mjs",
-    "postinstall": "prisma generate"
+    "postinstall": "prisma generate",
+    "test:e2e": "playwright test"
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",

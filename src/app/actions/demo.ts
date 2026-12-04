@@ -31,3 +31,24 @@ export async function enterDemo(role: Role, barberId?: string) {
   await session.save()
   redirect(HOME[role])
 }
+
+/** Hapus shop demo di sesi lalu buat yang baru. */
+export async function resetDemo() {
+  const session = await getSession()
+  if (session.shopId) await prisma.shop.deleteMany({ where: { id: session.shopId } })
+  session.shopId = undefined
+  session.role = undefined
+  session.barberId = undefined
+  const ipHash = ipHashFromHeaders(await headers())
+  try {
+    session.shopId = await resolveShopForSession({}, ipHash, new Date())
+  } catch (e) {
+    if (e instanceof DomainError && e.code === 'DEMO_LIMIT') {
+      await session.save()
+      redirect('/?error=limit')
+    }
+    throw e
+  }
+  await session.save()
+  redirect('/?reset=1')
+}
