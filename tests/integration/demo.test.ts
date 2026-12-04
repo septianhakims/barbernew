@@ -1,4 +1,4 @@
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import { getStampStatus } from '@/server/checkins'
 import { prisma } from '@/server/db'
 import { cleanupInactiveShops, createDemoShop, resolveShopForSession, touchShop } from '@/server/demo/shop'
@@ -63,4 +63,15 @@ it('sesi dengan shopId yang sudah dihapus → membuat shop baru', async () => {
   const second = await resolveShopForSession({ shopId: first }, 'ip', now)
   expect(second).not.toBe(first)
   expect(await prisma.shop.findUnique({ where: { id: second } })).not.toBeNull()
+})
+
+it('mode development (npm run dev) tidak dibatasi 5 demo/IP/jam', async () => {
+  vi.stubEnv('NODE_ENV', 'development')
+  try {
+    const now = new Date('2026-12-04T08:00:00Z')
+    for (let i = 0; i < 6; i++) await createDemoShop({ now: new Date(+now + i * 60e3), ipHash: 'ip-dev' })
+    expect(await prisma.shop.count({ where: { creatorIpHash: 'ip-dev' } })).toBe(6)
+  } finally {
+    vi.unstubAllEnvs()
+  }
 })

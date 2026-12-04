@@ -13,12 +13,15 @@ function mdrPercent(): number {
   return Number.isFinite(v) ? v : 0.7
 }
 
-/** Buat barbershop demo baru berisi data 30 hari. Maksimal 5 per IP per jam. */
+/** Buat barbershop demo baru berisi data 30 hari. Maksimal 5 per IP per jam (kecuali mode development). */
 export async function createDemoShop(i: { now: Date; ipHash: string }): Promise<string> {
-  const recent = await prisma.shop.count({
-    where: { creatorIpHash: i.ipHash, createdAt: { gt: new Date(+i.now - HOUR_MS) } },
-  })
-  if (recent >= SHOPS_PER_IP_PER_HOUR) throw new DomainError('DEMO_LIMIT')
+  // Di `npm run dev` semua klik datang dari localhost (IP sama), jadi limit dimatikan.
+  if (process.env.NODE_ENV !== 'development') {
+    const recent = await prisma.shop.count({
+      where: { creatorIpHash: i.ipHash, createdAt: { gt: new Date(+i.now - HOUR_MS) } },
+    })
+    if (recent >= SHOPS_PER_IP_PER_HOUR) throw new DomainError('DEMO_LIMIT')
+  }
 
   const d = buildDemoData(i.now, randomInt(1, 2 ** 31), randomBytes(6).toString('hex'), mdrPercent())
   await prisma.$transaction([
