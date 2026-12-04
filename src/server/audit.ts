@@ -4,7 +4,7 @@ export type Actor = 'OWNER' | `BARBER:${string}` | 'CUSTOMER' | 'MIDTRANS' | 'SY
 
 export async function audit(
   db: Prisma.TransactionClient | PrismaClient,
-  e: { shopId: string; actor: Actor | string; action: string; entityId: string; data?: object },
+  e: { shopId: string; actor: Actor | string; action: string; entityId: string; data?: object; at?: Date },
 ): Promise<void> {
   await db.auditLog.create({
     data: {
@@ -13,6 +13,7 @@ export async function audit(
       action: e.action,
       entityId: e.entityId,
       data: e.data as Prisma.InputJsonValue | undefined,
+      ...(e.at ? { at: e.at } : {}),
     },
   })
 }

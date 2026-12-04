@@ -88,3 +88,13 @@ it('route: signature salah → 401, valid → 200 { result }', async () => {
   expect(res.status).toBe(200)
   expect(await res.json()).toEqual({ result: 'applied' })
 })
+
+it('settlement terlambat setelah expire → status tetap, tercatat LATE_SETTLEMENT, muncul di dashboard', async () => {
+  const { getDashboard } = await import('@/server/reports')
+  const { shopId, t } = await qrisTx()
+  await expireStaleTransactions(shopId, later(15))
+  expect(await handleMidtransNotification(notif(t.id, 'settlement', '50000.00'), later(16))).toBe('ignored')
+  expect((await prisma.transaction.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('EXPIRED')
+  expect(await prisma.auditLog.count({ where: { shopId, action: 'LATE_SETTLEMENT', entityId: t.id } })).toBe(1)
+  expect((await getDashboard(shopId, later(20))).lateSettlements).toEqual([{ txId: t.id, totalRp: 50000, at: later(16) }])
+})

@@ -137,10 +137,33 @@ export async function voidTransaction(i: { shopId: string; txId: string; reason:
   })
 }
 
-export async function expireStaleTransactions(shopId: string, now: Date): Promise<number> {
-  const { count } = await prisma.transaction.updateMany({
-    where: { shopId, status: 'PENDING', expiresAt: { lte: now } },
-    data: { status: 'EXPIRED' },
+/**
+ * PENDING → EXPIRED/CANCELLED. Kode penukaran yang terikat dilepas lagi (usedAt = null),
+ * karena potongan gratisnya tidak pernah terjadi.
+ */
+export async function failPending(
+  db: Prisma.TransactionClient,
+  txId: string,
+  status: 'EXPIRED' | 'CANCELLED',
+): Promise<boolean> {
+  const tx = await db.transaction.findUnique({ where: { id: txId }, select: { redemptionId: true } })
+  const { count } = await db.transaction.updateMany({
+    where: { id: txId, status: 'PENDING' },
+    data: { status, redemptionId: null },
   })
-  return count
+  if (count === 0) return false
+  if (tx?.redemptionId) await db.redemption.update({ where: { id: tx.redemptionId }, data: { usedAt: null } })
+  return true
+}
+
+export async function expireStaleTransactions(shopId: string, now: Date): Promise<number> {
+  const stale = await prisma.transaction.findMany({
+    where: { shopId, status: 'PENDING', expiresAt: { lte: now } },
+    select: { id: true },
+  })
+  let n = 0
+  for (const t of stale) {
+    if (await prisma.$transaction((db) => failPending(db, t.id, 'EXPIRED'))) n++
+  }
+  return n
 }

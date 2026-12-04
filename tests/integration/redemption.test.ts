@@ -98,3 +98,24 @@ it('stempel kurang → NOT_ENOUGH_STAMPS; nomor tidak valid → INVALID_PHONE', 
   expect(await requestRedemption({ shopId, rawPhone: '081299998888', barberId: b, now })).toEqual({ ok: false, reason: 'NOT_ENOUGH_STAMPS' })
   expect(await requestRedemption({ shopId, rawPhone: 'abc', barberId: b, now })).toEqual({ ok: false, reason: 'INVALID_PHONE' })
 })
+
+it('QRIS + kode lalu kedaluwarsa (lokal) → kode bisa dipakai lagi', async () => {
+  const { expireStaleTransactions } = await import('@/server/transactions')
+  const r = await redeem()
+  const t = await createTransaction({ shopId, barberId: b, serviceIds: [potongId, jenggotId], paymentMethod: 'QRIS', redeemCode: r.code, now })
+  expect(await expireStaleTransactions(shopId, new Date(+now + 15 * 60e3))).toBe(1)
+  expect((await prisma.transaction.findUniqueOrThrow({ where: { id: t.id } })).redemptionId).toBeNull()
+  const again = await createTransaction({ shopId, barberId: b, serviceIds: [potongId], paymentMethod: 'CASH', redeemCode: r.code, now: new Date(+now + 16 * 60e3) })
+  expect(again.totalRp).toBe(0)
+})
+
+it('QRIS + kode lalu Midtrans expire → kode dilepas', async () => {
+  const { handleMidtransNotification, serverKey } = await import('@/server/payment')
+  const { createHash } = await import('node:crypto')
+  const r = await redeem()
+  const t = await createTransaction({ shopId, barberId: b, serviceIds: [potongId, jenggotId], paymentMethod: 'QRIS', redeemCode: r.code, now })
+  const n = { order_id: t.id, status_code: '407', gross_amount: '25000.00', transaction_status: 'expire' }
+  const signature_key = createHash('sha512').update(n.order_id + n.status_code + n.gross_amount + serverKey()).digest('hex')
+  expect(await handleMidtransNotification({ ...n, signature_key }, new Date(+now + 16 * 60e3))).toBe('applied')
+  expect((await prisma.redemption.findFirstOrThrow({ where: { shopId, code: r.code } })).usedAt).toBeNull()
+})

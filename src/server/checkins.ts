@@ -5,10 +5,9 @@ import { prisma } from './db'
 import { DomainError } from './errors'
 
 const HOUR_MS = 3600_000
-const DAY_MS = 24 * HOUR_MS
 const CHECKIN_COOLDOWN_MS = 3 * HOUR_MS
 const IP_LIMIT_PER_HOUR = 20
-const MATCH_LOOKBACK_MS = 60 * DAY_MS
+const MATCH_WINDOW_MS = 90 * 60_000
 
 export type StampStatus = {
   totalStamps: number
@@ -87,14 +86,25 @@ export async function getStampStatus(
   const customer = await db.customer.findUnique({ where: { shopId_phone: { shopId, phone } } })
   if (!customer) return { totalStamps: 0, verifiedStamps: 0, balance: 0, canRedeem: false, stampsForFree }
 
-  const since = new Date(+now - MATCH_LOOKBACK_MS)
-  const [own, reserved, verifiedIds] = await Promise.all([
-    db.checkIn.findMany({ where: { customerId: customer.id }, select: { id: true } }),
-    db.redemption.count({
-      where: { customerId: customer.id, OR: [{ usedAt: { not: null } }, { expiresAt: { gt: now } }] },
+  // Stempel dihitung sejak penukaran terakhir yang terpakai (bukan jendela bergulir), supaya pelanggan
+  // yang datang tiap 3–4 minggu tetap bisa mencapai stempelsForFree.
+  const lastUsed = await db.redemption.findFirst({
+    where: { customerId: customer.id, usedAt: { not: null } },
+    orderBy: { usedAt: 'desc' },
+    select: { usedAt: true },
+  })
+  const anchor = lastUsed?.usedAt ?? null
+  const [own, reserved] = await Promise.all([
+    db.checkIn.findMany({
+      where: { customerId: customer.id, ...(anchor ? { at: { gt: anchor } } : {}) },
+      select: { id: true, at: true },
+      orderBy: { at: 'asc' },
     }),
-    getVerifiedCheckInIds(shopId, since, db),
+    db.redemption.count({ where: { customerId: customer.id, usedAt: null, expiresAt: { gt: now } } }),
   ])
+  const verifiedIds = own.length
+    ? await getVerifiedCheckInIds(shopId, new Date(+own[0].at - MATCH_WINDOW_MS), db)
+    : new Set<string>()
   const verifiedStamps = own.filter((c) => verifiedIds.has(c.id)).length
   const totalStamps = Math.max(own.length - reserved * stampsForFree, 0)
   return {

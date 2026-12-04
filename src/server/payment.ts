@@ -1,7 +1,8 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { mapMidtransStatus } from '@/domain/transaction'
 import { prisma } from './db'
-import { markPaid } from './transactions'
+import { audit } from './audit'
+import { failPending, markPaid } from './transactions'
 
 export interface QrisGateway {
   createQrisCharge(o: { orderId: string; amountRp: number; expiryMinutes: number }): Promise<{ qrString: string }>
@@ -85,14 +86,28 @@ export async function handleMidtransNotification(n: MidtransNotification, now: D
 
   if (target === 'PAID') {
     const changed = await prisma.$transaction((db) => markPaid(db, tx.id, now))
-    return changed ? 'applied' : 'ignored'
+    if (changed) return 'applied'
+    // Uang sudah masuk di Midtrans tapi transaksi sudah final (mis. kedaluwarsa lokal). Status tidak diubah,
+    // tapi dicatat supaya pemilik bisa menindaklanjuti.
+    const fresh = await prisma.transaction.findUniqueOrThrow({ where: { id: tx.id }, select: { status: true } })
+    if (fresh.status === 'EXPIRED' || fresh.status === 'CANCELLED') {
+      const seen = await prisma.auditLog.count({ where: { shopId: tx.shopId, action: 'LATE_SETTLEMENT', entityId: tx.id } })
+      if (!seen) {
+        await audit(prisma, {
+          shopId: tx.shopId,
+          actor: 'MIDTRANS',
+          action: 'LATE_SETTLEMENT',
+          entityId: tx.id,
+          data: { totalRp: tx.totalRp, status: fresh.status },
+          at: now,
+        })
+      }
+    }
+    return 'ignored'
   }
   if (target === 'EXPIRED' || target === 'CANCELLED') {
-    const { count } = await prisma.transaction.updateMany({
-      where: { id: tx.id, status: 'PENDING' },
-      data: { status: target },
-    })
-    return count ? 'applied' : 'ignored'
+    const changed = await prisma.$transaction((db) => failPending(db, tx.id, target))
+    return changed ? 'applied' : 'ignored'
   }
   return 'ignored'
 }

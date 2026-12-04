@@ -28,6 +28,20 @@ async function Dashboard() {
         <p className="text-sm text-muted-foreground">{formatDate(now)} · check-in pelanggan dibanding potongan yang dicatat barber</p>
       </div>
 
+      {d.lateSettlements.length > 0 && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          <p className="font-medium">Pembayaran QRIS masuk setelah transaksi kedaluwarsa (7 hari terakhir)</p>
+          <ul className="mt-1 list-disc pl-5">
+            {d.lateSettlements.map((l) => (
+              <li key={l.txId}>
+                {formatDate(l.at)} · {formatRupiah(l.totalRp)} · <span className="font-mono text-xs">{l.txId}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1">Uang sudah diterima Midtrans. Cek di dashboard Midtrans dan catat ulang transaksinya.</p>
+        </div>
+      )}
+
       <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
         {d.gaps.map((g) => (
           <Card key={g.barberId} className={cn(g.gap > 0 && 'ring-2 ring-destructive')} data-testid={`gap-${g.name}`}>

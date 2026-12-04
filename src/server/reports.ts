@@ -20,7 +20,7 @@ async function paidTxRefs(shopId: string, from: Date, to: Date) {
 export async function getDashboard(shopId: string, now: Date) {
   const dayKey = wibDayKey(now)
   const day = wibDayRange(dayKey)
-  const [barbers, checkIns, txRefs, paidToday, balances] = await Promise.all([
+  const [barbers, checkIns, txRefs, paidToday, balances, late] = await Promise.all([
     prisma.barber.findMany({ where: { shopId }, orderBy: { name: 'asc' }, select: { id: true, name: true, active: true } }),
     prisma.checkIn.findMany({ where: { shopId, at: { gte: day.start, lt: day.end } }, select: { id: true, barberId: true, at: true } }),
     paidTxRefs(shopId, day.start, day.end),
@@ -29,6 +29,10 @@ export async function getDashboard(shopId: string, now: Date) {
       select: { paymentMethod: true, totalRp: true, discountRp: true, feeRp: true },
     }),
     getBalances(shopId, new Date(+now + 1)),
+    prisma.auditLog.findMany({
+      where: { shopId, action: 'LATE_SETTLEMENT', at: { gte: new Date(+now - 7 * 24 * 3600_000) } },
+      orderBy: { at: 'desc' },
+    }),
   ])
 
   const gapByBarber = new Map(dailyGap(checkIns, txRefs, dayKey).map((g) => [g.barberId, g]))
@@ -48,7 +52,12 @@ export async function getDashboard(shopId: string, now: Date) {
   }
 
   const cashHeld = barbers.map((b) => ({ barberId: b.id, name: b.name, rp: balances.get(b.id)?.cashRp ?? 0 }))
-  return { dayKey, gaps, revenue, cashHeld }
+  const lateSettlements = late.map((l) => ({
+    txId: l.entityId,
+    totalRp: Number((l.data as { totalRp?: number } | null)?.totalRp ?? 0),
+    at: l.at,
+  }))
+  return { dayKey, gaps, revenue, cashHeld, lateSettlements }
 }
 
 /** Check-in hari itu (WIB) yang tidak punya pasangan transaksi PAID dalam ±90 menit. */
