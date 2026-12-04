@@ -1,4 +1,5 @@
 import { getIronSession, type SessionOptions } from 'iron-session'
+import { io } from 'next/cache'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
 import { prisma } from './db'
@@ -16,7 +17,10 @@ export const sessionOptions: SessionOptions = {
 }
 
 export async function getSession() {
-  return getIronSession<SessionData>(await cookies(), sessionOptions)
+  const store = await cookies()
+  // iron-session membaca Date.now(); tandai sebagai data per-request untuk Cache Components.
+  await io()
+  return getIronSession<SessionData>(store, sessionOptions)
 }
 
 /** Pastikan sesi punya shop yang masih ada dan role yang cocok. Kalau tidak, kembali ke landing. */
