@@ -7,6 +7,8 @@ const MIN = 60_000
 const HOUR = 60 * MIN
 const DAY = 24 * HOUR
 const DAYS_BACK = 30
+/** Nomor pelanggan langganan di data demo (≥10 stempel terverifikasi). */
+export const REGULAR_PHONE = '081234567890'
 
 export type ShopRow = { id: string; name: string; createdAt: Date; lastActiveAt: Date; creatorIpHash: string; stampsForFree: number }
 export type BarberRow = { id: string; shopId: string; name: string; photoUrl: string | null; sharePct: number; active: boolean }
@@ -139,7 +141,7 @@ export function buildDemoData(now: Date, seed: number, idPrefix = `d${seed}`, md
   }
   const randomPhone = () => `08${int(11, 59)}${String(int(0, 99999999)).padStart(8, '0')}`
   const pool = Array.from({ length: 150 }, randomPhone)
-  const regularPhone = '081234567890'
+  const regularPhone = REGULAR_PHONE
   customerFor(regularPhone)
 
   const checkIns: CheckInRow[] = []
