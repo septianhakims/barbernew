@@ -18,6 +18,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   INVALID_PCT: 'Persentase harus 0–100',
   INVALID_PRICE: 'Harga harus lebih dari 0',
   INVALID_STAMPS: 'Jumlah stempel harus 1–50',
+  INVALID_NAME: 'Nama wajib diisi',
   NOT_FOUND: 'Data tidak ditemukan',
   INVALID_PHONE: 'Nomor HP tidak valid',
   TOO_SOON: 'Kamu sudah check-in kurang dari 3 jam lalu',
